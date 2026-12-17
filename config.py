@@ -24,7 +24,7 @@ class CameraConfig:
     device_index: int = 0
     width: int = 1280            # requested capture width (px)
     height: int = 720            # requested capture height (px)
-    process_width: int = 640     # frames are downscaled to this width before MediaPipe
+    process_width: int = 960     # frames are downscaled to this width before MediaPipe
     mirror: bool = True          # mirror the preview (natural selfie view)
     reconnect_delay_s: float = 2.0
 
@@ -34,12 +34,15 @@ class TrackingConfig:
     """MediaPipe hand-tracking settings."""
 
     max_num_hands: int = 1
-    detection_confidence: float = 0.6
-    tracking_confidence: float = 0.6
-    model_complexity: int = 0            # 0 = lite model, faster on CPU
+    detection_confidence: float = 0.5
+    tracking_confidence: float = 0.5
+    model_complexity: int = 1            # 1 = full model, more accurate on CPU
     # Exponential smoothing factor applied to raw landmarks (0..1).
     # Higher = snappier, lower = smoother with more latency.
-    landmark_smooth_alpha: float = 0.45
+    landmark_smooth_alpha: float = 0.35
+    # Per-landmark deadzone (normalized units): motion smaller than this is
+    # treated as sensor jitter and not applied to the smoothed landmarks.
+    landmark_deadzone: float = 0.0015
     # Number of seconds a hand may disappear before the tracker reports LOST.
     lost_hand_timeout_s: float = 0.5
 
@@ -80,7 +83,7 @@ class RobotConfig:
     animation_speed: float = 1.0         # global time multiplier ([ ] keys)
     blend_time_s: float = 0.35           # cross-fade between animation states
     rest_position: tuple = (0.0, 0.0)    # arena-relative (0..1), overridden at runtime
-    robot_scale: float = 1.0
+    robot_scale: float = 1.15
 
 
 @dataclass
@@ -133,6 +136,14 @@ class Config:
             self.gesture.sensitivity = float(args.sensitivity)
         if getattr(args, "speed", None):
             self.robot.animation_speed = float(args.speed)
+        if getattr(args, "fast_tracking", False):
+            # weak-CPU escape hatch: lite model, smaller frames, snappier smoothing
+            self.camera.process_width = 640
+            self.tracking.model_complexity = 0
+            self.tracking.landmark_smooth_alpha = 0.5
+            self.tracking.landmark_deadzone = 0.0
+        if getattr(args, "process_width", None):
+            self.camera.process_width = int(args.process_width)
         if getattr(args, "window_w", None):
             self.hud.window_width = args.window_w
         if getattr(args, "window_h", None):

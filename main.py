@@ -44,6 +44,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--sensitivity", type=float,
                    help="gesture sensitivity multiplier (higher = easier trigger)")
     p.add_argument("--speed", type=float, help="robot animation speed multiplier")
+    p.add_argument("--process-width", type=int, metavar="PX",
+                   help="camera frame width fed to MediaPipe (default 960; "
+                        "higher = more accurate, slower)")
+    p.add_argument("--fast-tracking", action="store_true",
+                   help="use the lite MediaPipe model + smaller frames for "
+                        "weak CPUs (less accurate, faster)")
     p.add_argument("--frame-skip", type=int, help="process every N+1-th camera frame")
     p.add_argument("--no-hud", action="store_true", help="hide the HUD panels")
     p.add_argument("--fullscreen", action="store_true", help="start in fullscreen")
@@ -172,6 +178,11 @@ class GestureMechApp:
         self._last_logged_gesture = None
         self._last_logged_command = None
 
+        # arena camera backdrop cache (scaled preview surface + dest rect)
+        self._cam_src = None
+        self._cam_arena_surf = None
+        self._cam_arena_dest = None
+
     # ------------------------------------------------------------------
     def run(self) -> int:
         try:
@@ -276,7 +287,11 @@ class GestureMechApp:
             "TRACKING" if hand_visible else
             "LOST" if not self.smoother.hand_lost else "SEARCHING"
         )
-        st.camera_preview = self._camera_surface(camera_frame) if camera_frame is not None else None
+        # keep the last preview surface when no new camera frame arrived,
+        # so the arena backdrop does not flicker between reads
+        if camera_frame is not None:
+            st.camera_preview = self._camera_surface(camera_frame)
+        st.mirror_hand = (not self.demo_mode) and bool(self.config.camera.mirror)
         st.confirm_flash = self.controller.confirm_pending
         if st.confirm_flash:
             self.hud.log("CONTROL", "Target confirmed")
@@ -339,14 +354,26 @@ class GestureMechApp:
         # update hud-internal clock
         self.hud._t += 0.016
 
-        # robot root position from the controller's arena-relative position
+        # robot arena = the camera viewport; the robot hovers above the feed
         arena = self._arena_rect(w, h)
-        root_x = arena.centerx + (self.controller.position[0] - 0.5) * arena.width * 0.6
-        root_y = arena.centery + (self.controller.position[1] - 0.5) * arena.height * 0.35
+        self._draw_arena_backdrop(arena)
+
+        root_x = arena.centerx + (self.controller.position[0] - 0.5) * arena.width * 0.45
+        root_y = (arena.y + arena.height * 0.60
+                  + (self.controller.position[1] - 0.5) * arena.height * 0.30)
         unit_px = self.renderer.unit_for(h) * self.config.robot.robot_scale
 
         joint_pos = self.renderer.render(self.screen, self.skeleton, pose,
                                          (root_x, root_y), unit_px, self._t())
+
+        # marionette strings + red/yellow landmarks tying hand to robot
+        from interface import puppet
+
+        puppet.draw_puppet_overlay(
+            self.screen, arena, self.status.landmarks, joint_pos,
+            mirror_x=self.status.mirror_hand, t=self._t(),
+            score=self.status.hand_score,
+        )
         self._particles.update(0.016 if self.paused else self.clock.get_time() / 1000.0)
         self._particles.draw(self.screen)
 
@@ -386,7 +413,34 @@ class GestureMechApp:
         return self._app_time
 
     def _arena_rect(self, w, h):
-        return self.pygame.Rect(w // 3 + 8, 52, w // 3 - 16, h - 80)
+        # mirrors HUD.draw(): side_w=330, top_h=46, bottom_h=28
+        return self.pygame.Rect(338, 52, max(200, w - 676), max(200, h - 86))
+
+    # ------------------------------------------------------------------
+    def _draw_arena_backdrop(self, arena) -> None:
+        """Fill the arena with the live camera feed (letterboxed to fit)."""
+        pg = self.pygame
+        pg.draw.rect(self.screen, (5, 10, 16), arena)
+        cam = self.status.camera_preview
+        if cam is None:
+            self._cam_arena_surf = None
+            return
+        if cam is not self._cam_src or self._cam_arena_surf is None:
+            self._cam_src = cam
+            self._cam_arena_surf, self._cam_arena_dest = self._fit_arena(cam, arena)
+        self.screen.blit(self._cam_arena_surf, self._cam_arena_dest)
+        # dim the feed slightly so the robot, strings and HUD stay readable
+        veil = pg.Surface(arena.size, pg.SRCALPHA)
+        veil.fill((4, 8, 14, 80))
+        self.screen.blit(veil, arena.topleft)
+
+    def _fit_arena(self, surf, arena):
+        """Aspect-preserving scale of the camera surface into the arena."""
+        pw, ph = surf.get_size()
+        scale = min(arena.width / pw, arena.height / ph)
+        nw, nh = max(1, int(pw * scale)), max(1, int(ph * scale))
+        scaled = self.pygame.transform.smoothscale(surf, (nw, nh))
+        return scaled, scaled.get_rect(center=arena.center)
 
     # ------------------------------------------------------------------
     def _handle_events(self) -> None:

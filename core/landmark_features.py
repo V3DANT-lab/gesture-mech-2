@@ -142,13 +142,15 @@ class LandmarkFeatureExtractor:
 
 
 def smooth_landmarks(
-    previous: Optional[np.ndarray], current: np.ndarray, alpha: float
+    previous: Optional[np.ndarray], current: np.ndarray, alpha: float,
+    deadzone: float = 0.0,
 ) -> np.ndarray:
     """Exponential smoothing over landmark positions.
 
     ``alpha`` in (0..1]; 1 means no smoothing. Clamp-jumps larger than 0.15
     of the frame are passed through unscaled so a genuinely moved hand does
-    not lag.
+    not lag. ``deadzone`` (normalized units) freezes landmarks whose motion
+    is smaller than the sensor noise floor.
     """
     if previous is None or previous.shape != current.shape:
         return current.copy()
@@ -156,4 +158,8 @@ def smooth_landmarks(
     jump = delta[:, :2].max()
     if jump > 0.15:
         return current.copy()
-    return previous + alpha * (current - previous)
+    smoothed = previous + alpha * (current - previous)
+    if deadzone > 0:
+        still = delta[:, :2].max(axis=1) < deadzone
+        smoothed[still] = previous[still]
+    return smoothed

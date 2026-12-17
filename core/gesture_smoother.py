@@ -100,7 +100,8 @@ class GestureSmoother:
 
         # 1) landmark smoothing
         smoothed = smooth_landmarks(
-            self._prev_landmarks, features.landmarks, cfg.tracking.landmark_smooth_alpha
+            self._prev_landmarks, features.landmarks, cfg.tracking.landmark_smooth_alpha,
+            deadzone=cfg.tracking.landmark_deadzone,
         )
         self._prev_landmarks = smoothed
         features.landmarks = smoothed

@@ -89,6 +89,7 @@ class AppStatus:
     sensitivity: float = 1.0
     anim_speed: float = 1.0
     camera_preview: Optional[pygame.Surface] = None   # pre-converted RGB surface
+    mirror_hand: bool = False                        # flip landmark x for mirrored preview
     confirm_flash: bool = False
     landmarks: Optional[np.ndarray] = None             # (21, 3) normalized, for skeleton overlay
 
@@ -206,7 +207,8 @@ class HUD:
 
     # ------------------------------------------------------------------
     def _draw_robot_view(self, surface, rect, status: AppStatus) -> None:
-        panels.draw_panel(surface, rect, "", accent=CYAN_DIM)
+        # light panel: the live camera feed + robot show through the arena
+        panels.draw_panel(surface, rect, "", accent=CYAN_DIM, alpha=110)
         f = self.fonts.mid
         # current robot state, big
         label = STATE_LABELS.get(status.robot_state, status.robot_state.value)
@@ -260,21 +262,37 @@ class HUD:
             True, TEXT), (content.x, y))
 
     # ------------------------------------------------------------------
+    # landmark roles for the red/yellow overlay scheme
+    _PALM = (0, 1, 2, 5, 9, 13, 17)
+    _RED = (255, 80, 80)
+    _RED_BONE = (205, 55, 55)
+    _ORANGE = (255, 150, 60)
+    _YELLOW = (255, 210, 60)
+
     def _draw_hand_skeleton(self, surface, view: pygame.Rect, status: AppStatus) -> None:
-        if status.landmarks_count != 21:
+        if status.landmarks_count != 21 or status.landmarks is None:
             return
         lm = status.landmarks  # (21, 3) normalized, set externally
-        px = lambda p: (int(view.x + p[0] * view.width),
-                        int(view.y + p[1] * view.height))
+
+        def px(p):
+            x = 1.0 - p[0] if status.mirror_hand else p[0]
+            return (int(view.x + x * view.width),
+                    int(view.y + p[1] * view.height))
+
         for a, b in CONNECTIONS:
-            pygame.draw.line(surface, BLUE, px(lm[a]), px(lm[b]), 2)
+            pygame.draw.line(surface, self._RED_BONE, px(lm[a]), px(lm[b]), 1)
         for i in range(21):
-            pygame.draw.circle(surface, CYAN, px(lm[i]), 3)
             if i in FINGER_TIPS:
-                pygame.draw.circle(surface, WHITE, px(lm[i]), 4, 1)
+                pygame.draw.circle(surface, self._YELLOW, px(lm[i]), 4)
+                pygame.draw.circle(surface, (255, 255, 255), px(lm[i]), 1)
+            elif i in self._PALM:
+                pygame.draw.circle(surface, self._RED, px(lm[i]), 3)
+            else:
+                pygame.draw.circle(surface, self._ORANGE, px(lm[i]), 2)
         cx, cy = px(status.hand_center)
-        pygame.draw.lines(surface, AMBER, False,
-                          [(cx - 6, cy), (cx + 6, cy), (cx, cy), (cx, cy - 6), (cx, cy + 6)], 1)
+        pygame.draw.lines(surface, (255, 180, 80), False,
+                          [(cx - 6, cy), (cx + 6, cy), (cx, cy),
+                           (cx, cy - 6), (cx, cy + 6)], 1)
 
     # ------------------------------------------------------------------
     def _draw_gesture_panel(self, surface, rect, status: AppStatus) -> None:
