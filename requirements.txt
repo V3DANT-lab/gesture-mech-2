@@ -1,0 +1,13 @@
+# Gesture Mech 2.0 - pinned, tested dependency set (Python 3.10-3.12)
+# Tested together on Python 3.12.16 / Linux x86_64.
+#
+# Note: mediapipe depends on opencv-contrib-python, which owns the shared
+# `cv2` module - so opencv-contrib-python is pinned explicitly instead of
+# opencv-python to keep the installed set deterministic.
+numpy==1.26.4
+opencv-contrib-python==4.11.0.86
+mediapipe==0.10.21
+pygame==2.6.1
+
+# Test tooling
+pytest==8.3.3
